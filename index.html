@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Traffic Light Recognition</title>
+  <!-- TensorFlow.js must load before the Teachable Machine image library. -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8/dist/teachablemachine-image.min.js"></script>
+  <style>
+    :root {
+      --navy: #10243a;
+      --blue: #2563eb;
+      --light: #f3f7fc;
+      --muted: #64748b;
+      --border: #dbe4ef;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Arial, Helvetica, sans-serif;
+      color: var(--navy);
+      background: linear-gradient(135deg, #eaf2ff, #f8fbff 55%, #e9f7f3);
+      min-height: 100vh;
+    }
+    header {
+      padding: 28px 18px;
+      text-align: center;
+      color: white;
+      background: linear-gradient(120deg, #10243a, #1d4e89);
+    }
+    header h1 { margin: 0 0 9px; font-size: clamp(1.6rem, 4vw, 2.3rem); }
+    header p { margin: 0; color: #dbeafe; }
+    main { width: min(920px, 92%); margin: 28px auto; }
+    .card {
+      background: white;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px;
+      margin-bottom: 18px;
+      box-shadow: 0 8px 28px rgba(15, 40, 70, .07);
+    }
+    h2 { margin: 0 0 12px; font-size: 1.2rem; }
+    .hint { color: var(--muted); line-height: 1.55; font-size: .94rem; }
+    label { display: block; font-weight: 700; margin: 14px 0 8px; }
+    input[type="url"], input[type="file"] {
+      width: 100%; padding: 12px; border: 1px solid var(--border);
+      border-radius: 10px; background: #fff; font-size: .95rem;
+    }
+    input[type="file"] { cursor: pointer; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+    button {
+      border: 0; border-radius: 10px; padding: 12px 17px;
+      background: var(--blue); color: white; font-weight: 700;
+      cursor: pointer; font-size: .95rem;
+    }
+    button.secondary { background: #e8eef8; color: var(--navy); }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    .preview-wrap {
+      min-height: 180px; display: grid; place-items: center;
+      border: 2px dashed var(--border); border-radius: 14px;
+      margin-top: 14px; padding: 14px; background: #f8fbff;
+    }
+    #preview { display: none; max-width: 100%; max-height: 330px; border-radius: 10px; }
+    #emptyPreview { color: var(--muted); text-align: center; }
+    #status { margin-top: 12px; min-height: 22px; color: var(--muted); }
+    #status.error { color: #b91c1c; }
+    #status.success { color: #15803d; }
+    .result {
+      display: none; margin-top: 16px; padding: 18px;
+      border-radius: 14px; background: var(--light); text-align: center;
+    }
+    .signal { font-size: 2.3rem; margin-bottom: 5px; }
+    #prediction { font-size: 1.5rem; font-weight: 800; margin: 4px 0; }
+    #confidence { color: var(--muted); margin: 5px 0 14px; }
+    .bar-row { text-align: left; margin: 12px 0; }
+    .bar-label { display: flex; justify-content: space-between; gap: 12px; font-size: .9rem; margin-bottom: 5px; }
+    .bar { height: 10px; background: #dce5f1; border-radius: 20px; overflow: hidden; }
+    .fill { height: 100%; width: 0; background: var(--blue); border-radius: 20px; }
+    .note {
+      border-left: 4px solid #f59e0b; background: #fffbeb;
+      padding: 12px 14px; border-radius: 8px; color: #78350f;
+      line-height: 1.5; font-size: .9rem;
+    }
+    footer { text-align: center; color: var(--muted); padding: 10px 18px 30px; font-size: .85rem; }
+    @media (max-width: 560px) { .card { padding: 17px; } .actions button { width: 100%; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🚦 AI Traffic Light Recognition</h1>
+    <p>Upload an image and let your Teachable Machine model classify the signal.</p>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>1. Connect your Teachable Machine model</h2>
+      <p class="hint">
+        In Teachable Machine, train your Image Project with three classes named
+        <strong>Red</strong>, <strong>Yellow</strong> and <strong>Green</strong>.
+        Choose <strong>Export Model → Upload my model</strong>, then copy the model URL.
+      </p>
+      <label for="modelUrl">Model URL</label>
+      <input id="modelUrl" type="url" placeholder="Paste your Teachable Machine model URL here" />
+      <div class="actions">
+        <button id="loadModelBtn" type="button">Load AI Model</button>
+      </div>
+      <div id="status" role="status" aria-live="polite">Model not loaded yet.</div>
+    </section>
+
+    <section class="card">
+      <h2>2. Upload a traffic-light image</h2>
+      <p class="hint">For the best demo, use a clear image similar to the examples used to train your model.</p>
+      <label for="imageInput">Choose image</label>
+      <input id="imageInput" type="file" accept="image/*" />
+      <div class="preview-wrap">
+        <span id="emptyPreview">Your selected image will appear here.</span>
+        <img id="preview" alt="Selected traffic light preview" />
+      </div>
+      <div class="actions">
+        <button id="predictBtn" type="button" disabled>Predict Traffic Light</button>
+        <button id="clearBtn" class="secondary" type="button">Clear</button>
+      </div>
+      <div id="result" class="result" aria-live="polite">
+        <div id="signal" class="signal">🚦</div>
+        <div id="prediction">Prediction</div>
+        <div id="confidence">Confidence: --</div>
+        <div id="probabilities"></div>
+      </div>
+    </section>
+
+    <div class="note">
+      <strong>Important:</strong> This is an educational image-classification project.
+      It predicts a class for the whole uploaded image; it does not locate traffic lights
+      inside a road scene or control real traffic signals. Never use it for driving or
+      road-safety decisions.
+    </div>
+  </main>
+
+  <footer>Built as a beginner AI/ML project using Google Teachable Machine, HTML, CSS and JavaScript.</footer>
+
+  <script>
+    let model = null;
+    let selectedImage = null;
+
+    const modelUrlInput = document.getElementById("modelUrl");
+    const loadModelBtn = document.getElementById("loadModelBtn");
+    const imageInput = document.getElementById("imageInput");
+    const preview = document.getElementById("preview");
+    const emptyPreview = document.getElementById("emptyPreview");
+    const predictBtn = document.getElementById("predictBtn");
+    const clearBtn = document.getElementById("clearBtn");
+    const statusBox = document.getElementById("status");
+    const resultBox = document.getElementById("result");
+
+    function setStatus(message, type = "") {
+      statusBox.textContent = message;
+      statusBox.className = type;
+    }
+
+    function getModelBaseUrl(value) {
+      let url = value.trim();
+      if (!url) throw new Error("Please paste your Teachable Machine model URL.");
+      if (!url.endsWith("/")) url += "/";
+      return url;
+    }
+
+    loadModelBtn.addEventListener("click", async () => {
+      try {
+        const baseUrl = getModelBaseUrl(modelUrlInput.value);
+        loadModelBtn.disabled = true;
+        setStatus("Loading model... Please wait.");
+
+        if (!window.tmImage || typeof window.tmImage.load !== "function") {
+          throw new Error("Teachable Machine library did not load. Check your internet connection, then refresh the page.");
+        }
+
+        model = await window.tmImage.load(
+          baseUrl + "model.json",
+          baseUrl + "metadata.json"
+        );
+        setStatus("AI model loaded successfully. You can upload an image now.", "success");
+        predictBtn.disabled = !selectedImage;
+      } catch (error) {
+        model = null;
+        setStatus("Could not load model. Check the model URL and internet connection. " + error.message, "error");
+      } finally {
+        loadModelBtn.disabled = false;
+      }
+    });
+
+    imageInput.addEventListener("change", (event) => {
+      const file = event.target.files[0];
+      resultBox.style.display = "none";
+      if (!file) {
+        selectedImage = null;
+        preview.style.display = "none";
+        emptyPreview.style.display = "block";
+        predictBtn.disabled = true;
+        return;
+      }
+      if (!file.type.startsWith("image/")) {
+        setStatus("Please choose a valid image file.", "error");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        preview.onload = () => {
+          selectedImage = preview;
+          preview.style.display = "block";
+          emptyPreview.style.display = "none";
+          predictBtn.disabled = !model;
+          setStatus(model ? "Image ready. Click Predict Traffic Light." : "Image ready. Load your model before predicting.");
+        };
+        preview.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    function getSignalInfo(className) {
+      const name = className.toLowerCase();
+      if (name.includes("red")) return { label: "RED – STOP", emoji: "🔴", advice: "Stop" };
+      if (name.includes("yellow") || name.includes("amber")) return { label: "YELLOW – CAUTION", emoji: "🟡", advice: "Caution" };
+      if (name.includes("green")) return { label: "GREEN – GO", emoji: "🟢", advice: "Go" };
+      return { label: className, emoji: "🚦", advice: "Check the predicted class" };
+    }
+
+    predictBtn.addEventListener("click", async () => {
+      if (!model || !selectedImage) return;
+      predictBtn.disabled = true;
+      setStatus("Analyzing image...");
+      try {
+        const predictions = await model.predict(selectedImage);
+        predictions.sort((a, b) => b.probability - a.probability);
+        const best = predictions[0];
+        const info = getSignalInfo(best.className);
+
+        document.getElementById("signal").textContent = info.emoji;
+        document.getElementById("prediction").textContent = info.label;
+        document.getElementById("confidence").textContent =
+          "Confidence: " + (best.probability * 100).toFixed(1) + "%";
+        document.getElementById("probabilities").innerHTML = "";
+
+        predictions.forEach((item) => {
+          const percentage = (item.probability * 100).toFixed(1);
+          const row = document.createElement("div");
+          row.className = "bar-row";
+          const label = document.createElement("div");
+          label.className = "bar-label";
+          const name = document.createElement("span");
+          name.textContent = item.className;
+          const value = document.createElement("strong");
+          value.textContent = percentage + "%";
+          label.append(name, value);
+          const bar = document.createElement("div");
+          bar.className = "bar";
+          const fill = document.createElement("div");
+          fill.className = "fill";
+          fill.style.width = percentage + "%";
+          bar.appendChild(fill);
+          row.append(label, bar);
+          document.getElementById("probabilities").appendChild(row);
+        });
+
+        resultBox.style.display = "block";
+        setStatus("Prediction complete.", "success");
+      } catch (error) {
+        setStatus("Prediction failed: " + error.message, "error");
+      } finally {
+        predictBtn.disabled = false;
+      }
+    });
+
+    clearBtn.addEventListener("click", () => {
+      imageInput.value = "";
+      preview.removeAttribute("src");
+      preview.style.display = "none";
+      emptyPreview.style.display = "block";
+      selectedImage = null;
+      predictBtn.disabled = true;
+      resultBox.style.display = "none";
+      setStatus(model ? "Model is ready. Choose another image." : "Model not loaded yet.");
+    });
+  </script>
+</body>
+</html>
